@@ -7,6 +7,7 @@ import Animated, {
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import CompletionDialog from "@/components/CompletionDialog";
 import EquipmentCard, {
   CARD_GAP,
   DragOverlay,
@@ -197,9 +198,9 @@ export default function HomeScreen() {
 
   // Swipes set an explicit value (right = done, left = not done); the Done
   // button passes the opposite of the current value to toggle.
-  // Marking done stamps the date and time (kept if it was already done);
-  // undoing clears it.
-  function setDone(id: string, done: boolean) {
+  // Marking done stamps the given date and time (kept if it was already
+  // done); undoing clears it.
+  function setDone(id: string, done: boolean, completedAt = new Date()) {
     setEquipment((current) =>
       current.map((item) => {
         if (item.id !== id) return item;
@@ -212,10 +213,32 @@ export default function HomeScreen() {
           completedAt:
             item.completedToday && item.completedAt
               ? item.completedAt
-              : new Date().toISOString(),
+              : completedAt.toISOString(),
         };
       }),
     );
+  }
+
+  // The card currently asking "completed today or another date?".
+  const [pendingDoneId, setPendingDoneId] = useState<string | null>(null);
+  const pendingItem = equipment.find((item) => item.id === pendingDoneId);
+
+  // Always the latest list, for handlers the swipe gesture calls later.
+  const equipmentRef = useRef(equipment);
+  useLayoutEffect(() => {
+    equipmentRef.current = equipment;
+  }, [equipment]);
+
+  // Done button or swipe. Marking done asks when it was completed first;
+  // undoing happens straight away. Already-done cards ignore another
+  // "done".
+  function requestSetDone(id: string, done: boolean) {
+    if (!done) {
+      setDone(id, false);
+      return;
+    }
+    const item = equipmentRef.current.find((entry) => entry.id === id);
+    if (item && !item.completedToday) setPendingDoneId(id);
   }
 
   function deleteEquipment(id: string) {
@@ -308,7 +331,7 @@ export default function HomeScreen() {
               item={item}
               index={index}
               reorder={reorder}
-              onSetDone={setDone}
+              onSetDone={requestSetDone}
               onDragStart={setDraggingId}
               onDragEnd={finishDrag}
               onMove={moveByOne}
@@ -328,6 +351,18 @@ export default function HomeScreen() {
             />
           )}
       </View>
+
+      {pendingItem && (
+        <CompletionDialog
+          key={pendingItem.id}
+          item={pendingItem}
+          onConfirm={(completedAt) => {
+            setDone(pendingItem.id, true, completedAt);
+            setPendingDoneId(null);
+          }}
+          onCancel={() => setPendingDoneId(null)}
+        />
+      )}
     </SafeAreaView>
   );
 }

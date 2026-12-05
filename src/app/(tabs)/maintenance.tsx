@@ -26,7 +26,11 @@ export default function MaintenanceHistoryScreen() {
     useCallback(() => {
       let cancelled = false;
       loadHistory().then((list) => {
-        if (!cancelled) setEntries(list);
+        // Newest completion first, so back-dated entries land in order.
+        const sorted = [...list].sort((a, b) =>
+          b.completedAt.localeCompare(a.completedAt),
+        );
+        if (!cancelled) setEntries(sorted);
       });
       return () => {
         cancelled = true;
@@ -218,7 +222,7 @@ const styles = StyleSheet.create({
     color: "#A3A3A3",
   },
   stamp: {
-    maxWidth: 120,
+    maxWidth: 150,
     fontSize: 13,
     color: "#A3A3A3",
     textAlign: "right",
