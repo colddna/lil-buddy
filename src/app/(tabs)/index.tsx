@@ -44,7 +44,8 @@ export default function HomeScreen() {
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    // Top and bottom are handled by the tab header and tab bar.
+    <SafeAreaView style={styles.container} edges={["left", "right"]}>
       <Text style={styles.title}>Tracker</Text>
       <Text style={styles.subtitle}>
         Keeping you and your equipment running.
