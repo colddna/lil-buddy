@@ -98,11 +98,13 @@ const styles = StyleSheet.create({
     fontSize: 34,
     fontWeight: "700",
     color: "#F5F5F5",
+    textAlign: "center",
   },
   subtitle: {
     marginTop: 4,
     fontSize: 16,
     color: "#A3A3A3",
+    textAlign: "center",
   },
   list: {
     marginTop: 28,
