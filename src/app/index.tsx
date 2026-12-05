@@ -6,17 +6,30 @@ type TrackerTab = {
   id: string;
   title: string;
   completedToday: boolean;
+  // Accent color for this row's Done button.
+  color: string;
 };
 
 // Hard-coded for the scaffold; the add form comes in S2.
 const INITIAL_TABS: TrackerTab[] = [
-  { id: "equipment", title: "Equipment", completedToday: false },
+  {
+    id: "equipment",
+    title: "Equipment",
+    completedToday: false,
+    color: "#FCBA28", // amber
+  },
   {
     id: "maintenance-history",
     title: "Maintenance History",
     completedToday: false,
+    color: "#60A5FA", // blue
   },
-  { id: "settings", title: "Settings", completedToday: false },
+  {
+    id: "settings",
+    title: "Settings",
+    completedToday: false,
+    color: "#A78BFA", // violet
+  },
 ];
 
 export default function HomeScreen() {
@@ -55,9 +68,15 @@ export default function HomeScreen() {
               accessibilityState={{ checked: tab.completedToday }}
               accessibilityLabel={`${tab.title} done today`}
               hitSlop={8}
+              // Green outline by default. Once done, it fills with the tab's
+              // own color, which comes from the data, so it can't live in
+              // StyleSheet.create.
               style={({ pressed }) => [
                 styles.doneButton,
-                tab.completedToday && styles.doneButtonActive,
+                tab.completedToday && {
+                  borderColor: tab.color,
+                  backgroundColor: tab.color,
+                },
                 pressed && styles.pressed,
               ]}
             >
@@ -85,7 +104,7 @@ export default function HomeScreen() {
   );
 }
 
-const AMBER = "#FCBA28";
+const GREEN = "#4ADE80";
 
 const styles = StyleSheet.create({
   container: {
@@ -131,20 +150,19 @@ const styles = StyleSheet.create({
     color: "#737373",
     textDecorationLine: "line-through",
   },
+  // Default (not done) look: green outline. When done, the border and
+  // background switch to the tab's own color in the JSX.
   doneButton: {
     paddingVertical: 8,
     paddingHorizontal: 16,
     borderRadius: 999,
     borderWidth: 1.5,
-    borderColor: AMBER,
-  },
-  doneButtonActive: {
-    backgroundColor: AMBER,
+    borderColor: GREEN,
   },
   doneText: {
     fontSize: 15,
     fontWeight: "600",
-    color: AMBER,
+    color: GREEN,
   },
   doneTextActive: {
     color: "#121212",
