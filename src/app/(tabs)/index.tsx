@@ -1,4 +1,5 @@
-import { useLayoutEffect, useState } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated, {
   useAnimatedScrollHandler,
@@ -36,6 +37,26 @@ const SEED_EQUIPMENT: Equipment[] = [
 
 const AMBER = "#FCBA28";
 
+// AsyncStorage key the equipment list is saved under.
+const STORAGE_KEY = "equipment";
+
+// Checks that saved data really is a list of equipment, so a corrupt or
+// outdated value can't crash the screen.
+function isEquipmentList(value: unknown): value is Equipment[] {
+  return (
+    Array.isArray(value) &&
+    value.every(
+      (item) =>
+        typeof item === "object" &&
+        item !== null &&
+        typeof item.id === "string" &&
+        typeof item.title === "string" &&
+        typeof item.maintenanceTask === "string" &&
+        typeof item.completedToday === "boolean",
+    )
+  );
+}
+
 // Returns a copy of the list with one item moved to a new position.
 function moveItem(list: Equipment[], id: string, toIndex: number) {
   const fromIndex = list.findIndex((item) => item.id === id);
@@ -48,6 +69,9 @@ function moveItem(list: Equipment[], id: string, toIndex: number) {
 
 export default function HomeScreen() {
   const [equipment, setEquipment] = useState<Equipment[]>(SEED_EQUIPMENT);
+  // False until saved equipment has been read, so the save effect can't
+  // overwrite it with the seed list first.
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [newEquipment, setNewEquipment] = useState("");
   const [newMaintenance, setNewMaintenance] = useState("");
   // Which card is being dragged (null when none). Shows the floating copy
@@ -64,6 +88,38 @@ export default function HomeScreen() {
     scrollY: useSharedValue(0),
   };
   const { order, activeId, fromIndex, toIndex, dragY, scrollY } = reorder;
+
+  // 1) On mount: load saved equipment, if there is any.
+  useEffect(() => {
+    let cancelled = false;
+    AsyncStorage.getItem(STORAGE_KEY)
+      .then((saved) => {
+        if (cancelled || saved === null) return;
+        const parsed: unknown = JSON.parse(saved);
+        if (isEquipmentList(parsed)) setEquipment(parsed);
+      })
+      .catch((error) => {
+        // Unreadable data: keep the seed list rather than crash.
+        console.warn("Couldn't load saved equipment", error);
+      })
+      .finally(() => {
+        if (!cancelled) setHasLoaded(true);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 2) Whenever the equipment changes: save it, but only once loading is
+  // done (otherwise the seed list would overwrite what was saved).
+  useEffect(() => {
+    if (!hasLoaded) return;
+    AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(equipment)).catch(
+      (error) => {
+        console.warn("Couldn't save equipment", error);
+      },
+    );
+  }, [equipment, hasLoaded]);
 
   // Track the list's scroll position so the floating copy lines up.
   const onScroll = useAnimatedScrollHandler((event) => {
