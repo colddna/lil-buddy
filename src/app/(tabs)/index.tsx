@@ -1,6 +1,14 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useEffect, useLayoutEffect, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import Animated, {
   useAnimatedScrollHandler,
   useSharedValue,
@@ -223,117 +231,122 @@ export default function HomeScreen() {
   }
 
   return (
-    // No header above, so pad the top; the tab bar handles the bottom.
-    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
-      <Text style={styles.title}>Tracker</Text>
-      <Text style={styles.subtitle}>
-        Keeping you and your equipment running.
-      </Text>
+    <KeyboardAvoidingView
+      behavior={Platform.OS === "ios" ? "padding" : "height"}
+      style={{ flex: 1 }}
+    >
+      {/* No header above, so pad the top; the tab bar handles the bottom. */}
+      <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+        <Text style={styles.title}>Tracker</Text>
+        <Text style={styles.subtitle}>
+          Keeping you and your equipment running.
+        </Text>
 
-      <View style={styles.form}>
-        <TextInput
-          style={styles.input}
-          value={newEquipment}
-          onChangeText={setNewEquipment}
-          placeholder="Equipment (e.g. Miller XMT 400)"
-          placeholderTextColor="#737373"
-          accessibilityLabel="New equipment name"
-          returnKeyType="next"
-        />
-        <TextInput
-          style={styles.input}
-          value={newMaintenance}
-          onChangeText={setNewMaintenance}
-          placeholder="Maintenance task (e.g. Change oil)"
-          placeholderTextColor="#737373"
-          accessibilityLabel="Maintenance task"
-          returnKeyType="done"
-          onSubmitEditing={addEquipment}
-        />
-        <Pressable
-          onPress={addEquipment}
-          disabled={!canAdd}
-          accessibilityRole="button"
-          accessibilityState={{ disabled: !canAdd }}
-          style={({ pressed }) => [
-            styles.addButton,
-            !canAdd && styles.addButtonDisabled,
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text style={styles.addText}>Add</Text>
-        </Pressable>
-      </View>
+        <View style={styles.form}>
+          <TextInput
+            style={styles.input}
+            value={newEquipment}
+            onChangeText={setNewEquipment}
+            placeholder="Equipment (e.g. Miller XMT 400)"
+            placeholderTextColor="#737373"
+            accessibilityLabel="New equipment name"
+            returnKeyType="next"
+          />
+          <TextInput
+            style={styles.input}
+            value={newMaintenance}
+            onChangeText={setNewMaintenance}
+            placeholder="Maintenance task (e.g. Change oil)"
+            placeholderTextColor="#737373"
+            accessibilityLabel="Maintenance task"
+            returnKeyType="done"
+            onSubmitEditing={addEquipment}
+          />
+          <Pressable
+            onPress={addEquipment}
+            disabled={!canAdd}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canAdd }}
+            style={({ pressed }) => [
+              styles.addButton,
+              !canAdd && styles.addButtonDisabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.addText}>Add</Text>
+          </Pressable>
+        </View>
 
-      <View style={styles.list}>
-        <Animated.FlatList
-          data={equipment}
-          keyExtractor={(item) => item.id}
-          style={styles.listScroll}
-          contentContainerStyle={styles.listContent}
-          keyboardShouldPersistTaps="handled"
-          onScroll={onScroll}
-          scrollEventThrottle={16}
-          // Hold the list still while a card is being dragged.
-          scrollEnabled={draggingId === null}
-          ListEmptyComponent={
-            <Text style={styles.empty}>
-              No equipment yet. Add your first one above.
-            </Text>
-          }
-          renderItem={({ item, index }) => (
-            <EquipmentCard
-              item={item}
-              index={index}
-              reorder={reorder}
-              onDone={setPendingDoneId}
-              onSwipeDelete={setPendingDeleteId}
-              onDragStart={setDraggingId}
-              onDragEnd={finishDrag}
-              onMove={moveByOne}
-              onEdit={editEquipment}
-              onDelete={deleteEquipment}
-            />
-          )}
-        />
+        <View style={styles.list}>
+          <Animated.FlatList
+            data={equipment}
+            keyExtractor={(item) => item.id}
+            style={styles.listScroll}
+            contentContainerStyle={styles.listContent}
+            keyboardShouldPersistTaps="handled"
+            onScroll={onScroll}
+            scrollEventThrottle={16}
+            // Hold the list still while a card is being dragged.
+            scrollEnabled={draggingId === null}
+            ListEmptyComponent={
+              <Text style={styles.empty}>
+                No equipment yet. Add your first one above.
+              </Text>
+            }
+            renderItem={({ item, index }) => (
+              <EquipmentCard
+                item={item}
+                index={index}
+                reorder={reorder}
+                onDone={setPendingDoneId}
+                onSwipeDelete={setPendingDeleteId}
+                onDragStart={setDraggingId}
+                onDragEnd={finishDrag}
+                onMove={moveByOne}
+                onEdit={editEquipment}
+                onDelete={deleteEquipment}
+              />
+            )}
+          />
 
-        {/* The lifted copy of the dragged card, drawn above the list. */}
-        {draggingId !== null &&
-          equipment.some((item) => item.id === draggingId) && (
-            <DragOverlay
-              item={equipment.find((item) => item.id === draggingId)!}
-              index={equipment.findIndex((item) => item.id === draggingId)}
-              reorder={reorder}
-            />
-          )}
-      </View>
+          {/* The lifted copy of the dragged card, drawn above the list. */}
+          {draggingId !== null &&
+            equipment.some((item) => item.id === draggingId) && (
+              <DragOverlay
+                item={equipment.find((item) => item.id === draggingId)!}
+                index={equipment.findIndex((item) => item.id === draggingId)}
+                reorder={reorder}
+              />
+            )}
+        </View>
 
-      {pendingItem && (
-        <CompletionDialog
-          key={pendingItem.id}
-          item={pendingItem}
-          onConfirm={(completedAt) => {
-            recordCompletion(pendingItem, completedAt);
-            setPendingDoneId(null);
-          }}
-          onCancel={() => setPendingDoneId(null)}
-        />
-      )}
+        {pendingItem && (
+          <CompletionDialog
+            key={pendingItem.id}
+            item={pendingItem}
+            onConfirm={(completedAt) => {
+              recordCompletion(pendingItem, completedAt);
+              setPendingDoneId(null);
+            }}
+            onCancel={() => setPendingDoneId(null)}
+          />
+        )}
 
-      {deleteItem && (
-        <ConfirmDialog
-          title={`Delete ${deleteItem.title}?`}
-          message="This card will be removed from your equipment list. Its maintenance history stays. This can't be undone."
-          confirmLabel="Delete"
-          cancelLabel="Keep"
-          onConfirm={() => {
-            deleteEquipment(deleteItem.id);
-            setPendingDeleteId(null);
-          }}
-          onCancel={() => setPendingDeleteId(null)}
-        />
-      )}
-    </SafeAreaView>
+        {deleteItem && (
+          <ConfirmDialog
+            title={`Delete ${deleteItem.title}?`}
+            message="This card will be removed from your equipment list. Its maintenance history stays. This can't be undone."
+            confirmLabel="Delete"
+            cancelLabel="Keep"
+            onConfirm={() => {
+              deleteEquipment(deleteItem.id);
+              setPendingDeleteId(null);
+            }}
+            onCancel={() => setPendingDeleteId(null)}
+          />
+        )}
+      </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }
 
