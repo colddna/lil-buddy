@@ -26,13 +26,13 @@ export default function TabLayout() {
         tabBarActiveTintColor: AMBER,
         tabBarInactiveTintColor: MUTED,
         tabBarStyle: styles.tabBar,
-        headerStyle: styles.header,
-        headerTintColor: "#F5F5F5",
-        headerShadowVisible: false,
+        // Each screen draws its own centered title and subtitle, so the
+        // header bar would only repeat the tab name.
+        headerShown: false,
         sceneStyle: styles.scene,
       }}
     >
-      {/* name matches the file name: index.tsx, streaks.tsx, settings.tsx */}
+      {/* name matches the file name: index.tsx, maintenance.tsx, settings.tsx */}
       <Tabs.Screen
         name="index"
         options={{
@@ -41,7 +41,7 @@ export default function TabLayout() {
         }}
       />
       <Tabs.Screen
-        name="streaks"
+        name="maintenance"
         options={{
           title: "Maintenance History",
           tabBarIcon: ({ focused }) => <TabIcon emoji="🔧" focused={focused} />,
@@ -62,9 +62,6 @@ const styles = StyleSheet.create({
   tabBar: {
     backgroundColor: "#121212",
     borderTopColor: "#2C2C2C",
-  },
-  header: {
-    backgroundColor: "#121212",
   },
   scene: {
     backgroundColor: "#121212",

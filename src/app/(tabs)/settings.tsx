@@ -10,9 +10,10 @@ const SETTINGS = [
 
 export default function SettingsScreen() {
   return (
-    // Top and bottom are handled by the tab header and tab bar.
-    <SafeAreaView style={styles.container} edges={["left", "right"]}>
-      <Text style={styles.heading}>Settings</Text>
+    // No header above, so pad the top; the tab bar handles the bottom.
+    <SafeAreaView style={styles.container} edges={["top", "left", "right"]}>
+      <Text style={styles.title}>Settings</Text>
+      <Text style={styles.subtitle}>Make Lil-Buddy work your way.</Text>
 
       <View style={styles.list}>
         {SETTINGS.map((item) => (
@@ -33,13 +34,20 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingTop: 24,
   },
-  heading: {
-    fontSize: 28,
+  title: {
+    fontSize: 34,
     fontWeight: "700",
     color: "#F5F5F5",
+    textAlign: "center",
+  },
+  subtitle: {
+    marginTop: 4,
+    fontSize: 16,
+    color: "#A3A3A3",
+    textAlign: "center",
   },
   list: {
-    marginTop: 20,
+    marginTop: 28,
     gap: 12,
   },
   row: {
