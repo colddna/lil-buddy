@@ -7,7 +7,14 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import Animated, {
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+} from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { scheduleOnRN } from "react-native-worklets";
 
 type Equipment = {
   id: string;
@@ -44,6 +51,104 @@ const GREEN = "#4ADE80";
 // the list, so neighbouring cards get different colors.
 const DONE_COLORS = [AMBER, "#60A5FA", "#A78BFA"]; // amber, blue, violet
 
+// How far (in pixels) a card must be dragged left or right to count.
+const SWIPE_THRESHOLD = 120;
+
+type SwipeableCardProps = {
+  item: Equipment;
+  doneColor: string;
+  onSetDone: (id: string, done: boolean) => void;
+};
+
+// One equipment card. Swipe right past SWIPE_THRESHOLD to mark it done,
+// swipe left past it to undo. It always springs back to its place.
+function SwipeableCard({ item, doneColor, onSetDone }: SwipeableCardProps) {
+  // How far the card is currently dragged. A shared value lives on the UI
+  // thread, so the card follows the finger without re-rendering React.
+  const translateX = useSharedValue(0);
+
+  const pan = usePanGesture({
+    // Only start after 10px of sideways movement (either way), and give up
+    // if the finger moves 10px up or down first, so the list can scroll.
+    activeOffsetX: [-10, 10],
+    failOffsetY: [-10, 10],
+    onUpdate: (event) => {
+      "worklet";
+      // Follow the finger in both directions.
+      translateX.set(event.translationX);
+    },
+    onDeactivate: (event) => {
+      "worklet";
+      if (!event.canceled) {
+        // State lives in React (the JS thread), so hop back there.
+        if (event.translationX > SWIPE_THRESHOLD) {
+          scheduleOnRN(onSetDone, item.id, true); // right: done
+        } else if (event.translationX < -SWIPE_THRESHOLD) {
+          scheduleOnRN(onSetDone, item.id, false); // left: undo
+        }
+      }
+      translateX.set(withSpring(0));
+    },
+  });
+
+  const slideStyle = useAnimatedStyle(() => ({
+    transform: [{ translateX: translateX.get() }],
+  }));
+
+  return (
+    <GestureDetector gesture={pan}>
+      <Animated.View style={[styles.card, slideStyle]}>
+        <View style={styles.cardText}>
+          <Text
+            style={[
+              styles.cardTitle,
+              item.completedToday && styles.cardTitleDone,
+            ]}
+          >
+            {item.title}
+          </Text>
+          <Text
+            style={[
+              styles.cardTask,
+              item.completedToday && styles.cardTaskDone,
+            ]}
+          >
+            {item.maintenanceTask}
+          </Text>
+        </View>
+
+        <Pressable
+          onPress={() => onSetDone(item.id, !item.completedToday)}
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: item.completedToday }}
+          accessibilityLabel={`${item.title}: ${item.maintenanceTask} done today`}
+          hitSlop={8}
+          // Green outline by default. Once done, it fills with this
+          // card's color, which is picked at render time, so it can't
+          // live in StyleSheet.create.
+          style={({ pressed }) => [
+            styles.doneButton,
+            item.completedToday && {
+              borderColor: doneColor,
+              backgroundColor: doneColor,
+            },
+            pressed && styles.pressed,
+          ]}
+        >
+          <Text
+            style={[
+              styles.doneText,
+              item.completedToday && styles.doneTextActive,
+            ]}
+          >
+            Done
+          </Text>
+        </Pressable>
+      </Animated.View>
+    </GestureDetector>
+  );
+}
+
 export default function HomeScreen() {
   const [equipment, setEquipment] = useState<Equipment[]>(SEED_EQUIPMENT);
   const [newEquipment, setNewEquipment] = useState("");
@@ -67,12 +172,12 @@ export default function HomeScreen() {
     setNewMaintenance("");
   }
 
-  function toggleDone(id: string) {
+  // Swipes set an explicit value (right = done, left = not done); the Done
+  // button passes the opposite of the current value to toggle.
+  function setDone(id: string, done: boolean) {
     setEquipment((current) =>
       current.map((item) =>
-        item.id === id
-          ? { ...item, completedToday: !item.completedToday }
-          : item,
+        item.id === id ? { ...item, completedToday: done } : item,
       ),
     );
   }
@@ -126,52 +231,13 @@ export default function HomeScreen() {
         style={styles.list}
         contentContainerStyle={styles.listContent}
         keyboardShouldPersistTaps="handled"
-        renderItem={({ item, index }) => {
-          const doneColor = DONE_COLORS[index % DONE_COLORS.length];
-          return (
-            <View style={styles.card}>
-              <View style={styles.cardText}>
-                <Text
-                  style={[
-                    styles.cardTitle,
-                    item.completedToday && styles.cardTitleDone,
-                  ]}
-                >
-                  {item.title}
-                </Text>
-                <Text style={styles.cardTask}>{item.maintenanceTask}</Text>
-              </View>
-
-              <Pressable
-                onPress={() => toggleDone(item.id)}
-                accessibilityRole="checkbox"
-                accessibilityState={{ checked: item.completedToday }}
-                accessibilityLabel={`${item.title}: ${item.maintenanceTask} done today`}
-                hitSlop={8}
-                // Green outline by default. Once done, it fills with this
-                // card's color, which is picked at render time, so it can't
-                // live in StyleSheet.create.
-                style={({ pressed }) => [
-                  styles.doneButton,
-                  item.completedToday && {
-                    borderColor: doneColor,
-                    backgroundColor: doneColor,
-                  },
-                  pressed && styles.pressed,
-                ]}
-              >
-                <Text
-                  style={[
-                    styles.doneText,
-                    item.completedToday && styles.doneTextActive,
-                  ]}
-                >
-                  Done
-                </Text>
-              </Pressable>
-            </View>
-          );
-        }}
+        renderItem={({ item, index }) => (
+          <SwipeableCard
+            item={item}
+            doneColor={DONE_COLORS[index % DONE_COLORS.length]}
+            onSetDone={setDone}
+          />
+        )}
       />
     </SafeAreaView>
   );
@@ -251,6 +317,8 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#F5F5F5",
   },
+  // Completed: the card keeps its normal color; only the text is
+  // struck through (and the Done button fills in).
   cardTitleDone: {
     color: "#737373",
     textDecorationLine: "line-through",
@@ -259,6 +327,10 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontSize: 14,
     color: "#A3A3A3",
+  },
+  cardTaskDone: {
+    color: "#737373",
+    textDecorationLine: "line-through",
   },
   // Default (not done) look: green outline. When done, the border and
   // background switch to the card's color in the JSX.
