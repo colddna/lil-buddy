@@ -1,27 +1,17 @@
-import { useState } from "react";
-import {
-  FlatList,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
-import { GestureDetector, usePanGesture } from "react-native-gesture-handler";
+import { useLayoutEffect, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated, {
-  useAnimatedStyle,
+  useAnimatedScrollHandler,
   useSharedValue,
-  withSpring,
 } from "react-native-reanimated";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { scheduleOnRN } from "react-native-worklets";
 
-type Equipment = {
-  id: string;
-  title: string;
-  maintenanceTask: string;
-  completedToday: boolean;
-};
+import EquipmentCard, {
+  CARD_GAP,
+  DragOverlay,
+  type Equipment,
+  type ReorderState,
+} from "@/components/EquipmentCard";
 
 const SEED_EQUIPMENT: Equipment[] = [
   {
@@ -45,114 +35,55 @@ const SEED_EQUIPMENT: Equipment[] = [
 ];
 
 const AMBER = "#FCBA28";
-const GREEN = "#4ADE80";
 
-// A tapped Done button fills with one of these, cycling by position in
-// the list, so neighbouring cards get different colors.
-const DONE_COLORS = [AMBER, "#60A5FA", "#A78BFA"]; // amber, blue, violet
-
-// How far (in pixels) a card must be dragged left or right to count.
-const SWIPE_THRESHOLD = 120;
-
-type SwipeableCardProps = {
-  item: Equipment;
-  doneColor: string;
-  onSetDone: (id: string, done: boolean) => void;
-};
-
-// One equipment card. Swipe right past SWIPE_THRESHOLD to mark it done,
-// swipe left past it to undo. It always springs back to its place.
-function SwipeableCard({ item, doneColor, onSetDone }: SwipeableCardProps) {
-  // How far the card is currently dragged. A shared value lives on the UI
-  // thread, so the card follows the finger without re-rendering React.
-  const translateX = useSharedValue(0);
-
-  const pan = usePanGesture({
-    // Only start after 10px of sideways movement (either way), and give up
-    // if the finger moves 10px up or down first, so the list can scroll.
-    activeOffsetX: [-10, 10],
-    failOffsetY: [-10, 10],
-    onUpdate: (event) => {
-      "worklet";
-      // Follow the finger in both directions.
-      translateX.set(event.translationX);
-    },
-    onDeactivate: (event) => {
-      "worklet";
-      if (!event.canceled) {
-        // State lives in React (the JS thread), so hop back there.
-        if (event.translationX > SWIPE_THRESHOLD) {
-          scheduleOnRN(onSetDone, item.id, true); // right: done
-        } else if (event.translationX < -SWIPE_THRESHOLD) {
-          scheduleOnRN(onSetDone, item.id, false); // left: undo
-        }
-      }
-      translateX.set(withSpring(0));
-    },
-  });
-
-  const slideStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: translateX.get() }],
-  }));
-
-  return (
-    <GestureDetector gesture={pan}>
-      <Animated.View style={[styles.card, slideStyle]}>
-        <View style={styles.cardText}>
-          <Text
-            style={[
-              styles.cardTitle,
-              item.completedToday && styles.cardTitleDone,
-            ]}
-          >
-            {item.title}
-          </Text>
-          <Text
-            style={[
-              styles.cardTask,
-              item.completedToday && styles.cardTaskDone,
-            ]}
-          >
-            {item.maintenanceTask}
-          </Text>
-        </View>
-
-        <Pressable
-          onPress={() => onSetDone(item.id, !item.completedToday)}
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: item.completedToday }}
-          accessibilityLabel={`${item.title}: ${item.maintenanceTask} done today`}
-          hitSlop={8}
-          // Green outline by default. Once done, it fills with this
-          // card's color, which is picked at render time, so it can't
-          // live in StyleSheet.create.
-          style={({ pressed }) => [
-            styles.doneButton,
-            item.completedToday && {
-              borderColor: doneColor,
-              backgroundColor: doneColor,
-            },
-            pressed && styles.pressed,
-          ]}
-        >
-          <Text
-            style={[
-              styles.doneText,
-              item.completedToday && styles.doneTextActive,
-            ]}
-          >
-            Done
-          </Text>
-        </Pressable>
-      </Animated.View>
-    </GestureDetector>
-  );
+// Returns a copy of the list with one item moved to a new position.
+function moveItem(list: Equipment[], id: string, toIndex: number) {
+  const fromIndex = list.findIndex((item) => item.id === id);
+  if (fromIndex === -1 || fromIndex === toIndex) return list;
+  const next = [...list];
+  const [moved] = next.splice(fromIndex, 1);
+  next.splice(toIndex, 0, moved);
+  return next;
 }
 
 export default function HomeScreen() {
   const [equipment, setEquipment] = useState<Equipment[]>(SEED_EQUIPMENT);
   const [newEquipment, setNewEquipment] = useState("");
   const [newMaintenance, setNewMaintenance] = useState("");
+  // Which card is being dragged (null when none). Shows the floating copy
+  // and turns off list scrolling.
+  const [draggingId, setDraggingId] = useState<string | null>(null);
+
+  const reorder: ReorderState = {
+    order: useSharedValue(SEED_EQUIPMENT.map((item) => item.id)),
+    heights: useSharedValue<Record<string, number>>({}),
+    activeId: useSharedValue<string | null>(null),
+    fromIndex: useSharedValue(-1),
+    toIndex: useSharedValue(-1),
+    dragY: useSharedValue(0),
+    scrollY: useSharedValue(0),
+  };
+  const { order, activeId, fromIndex, toIndex, dragY, scrollY } = reorder;
+
+  // Track the list's scroll position so the floating copy lines up.
+  const onScroll = useAnimatedScrollHandler((event) => {
+    scrollY.set(event.contentOffset.y);
+  });
+
+  // Keep the cards' copy of the order in step with React's list.
+  useLayoutEffect(() => {
+    order.set(equipment.map((item) => item.id));
+  }, [equipment, order]);
+
+  // When a drag ends, put every card's animation back to rest. This runs
+  // after React has re-rendered the list in its new order.
+  useLayoutEffect(() => {
+    if (draggingId !== null) return;
+    activeId.set(null);
+    fromIndex.set(-1);
+    toIndex.set(-1);
+    dragY.set(0);
+  }, [draggingId, equipment, activeId, fromIndex, toIndex, dragY]);
 
   const canAdd =
     newEquipment.trim().length > 0 && newMaintenance.trim().length > 0;
@@ -180,6 +111,20 @@ export default function HomeScreen() {
         item.id === id ? { ...item, completedToday: done } : item,
       ),
     );
+  }
+
+  function finishDrag(id: string, to: number) {
+    setEquipment((current) => moveItem(current, id, to));
+    setDraggingId(null);
+  }
+
+  // Screen-reader "Move up" / "Move down".
+  function moveByOne(id: string, direction: -1 | 1) {
+    setEquipment((current) => {
+      const to = current.findIndex((item) => item.id === id) + direction;
+      if (to < 0 || to >= current.length) return current;
+      return moveItem(current, id, to);
+    });
   }
 
   return (
@@ -225,20 +170,40 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
-      <FlatList
-        data={equipment}
-        keyExtractor={(item) => item.id}
-        style={styles.list}
-        contentContainerStyle={styles.listContent}
-        keyboardShouldPersistTaps="handled"
-        renderItem={({ item, index }) => (
-          <SwipeableCard
-            item={item}
-            doneColor={DONE_COLORS[index % DONE_COLORS.length]}
-            onSetDone={setDone}
-          />
-        )}
-      />
+      <View style={styles.list}>
+        <Animated.FlatList
+          data={equipment}
+          keyExtractor={(item) => item.id}
+          style={styles.listScroll}
+          contentContainerStyle={styles.listContent}
+          keyboardShouldPersistTaps="handled"
+          onScroll={onScroll}
+          scrollEventThrottle={16}
+          // Hold the list still while a card is being dragged.
+          scrollEnabled={draggingId === null}
+          renderItem={({ item, index }) => (
+            <EquipmentCard
+              item={item}
+              index={index}
+              reorder={reorder}
+              onSetDone={setDone}
+              onDragStart={setDraggingId}
+              onDragEnd={finishDrag}
+              onMove={moveByOne}
+            />
+          )}
+        />
+
+        {/* The lifted copy of the dragged card, drawn above the list. */}
+        {draggingId !== null &&
+          equipment.some((item) => item.id === draggingId) && (
+            <DragOverlay
+              item={equipment.find((item) => item.id === draggingId)!}
+              index={equipment.findIndex((item) => item.id === draggingId)}
+              reorder={reorder}
+            />
+          )}
+      </View>
     </SafeAreaView>
   );
 }
@@ -290,64 +255,18 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#121212",
   },
+  // Wraps the list and the floating drag copy, which is positioned on top.
   list: {
     flex: 1,
     marginTop: 24,
   },
-  listContent: {
-    gap: 12,
-    paddingBottom: 24,
-  },
-  card: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    backgroundColor: "#1E1E1E",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#2C2C2C",
-  },
-  cardText: {
+  listScroll: {
     flex: 1,
-    marginRight: 12,
   },
-  cardTitle: {
-    fontSize: 17,
-    fontWeight: "600",
-    color: "#F5F5F5",
-  },
-  // Completed: the card keeps its normal color; only the text is
-  // struck through (and the Done button fills in).
-  cardTitleDone: {
-    color: "#737373",
-    textDecorationLine: "line-through",
-  },
-  cardTask: {
-    marginTop: 2,
-    fontSize: 14,
-    color: "#A3A3A3",
-  },
-  cardTaskDone: {
-    color: "#737373",
-    textDecorationLine: "line-through",
-  },
-  // Default (not done) look: green outline. When done, the border and
-  // background switch to the card's color in the JSX.
-  doneButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-    borderRadius: 999,
-    borderWidth: 1.5,
-    borderColor: GREEN,
-  },
-  doneText: {
-    fontSize: 15,
-    fontWeight: "600",
-    color: GREEN,
-  },
-  doneTextActive: {
-    color: "#121212",
+  listContent: {
+    // Cards measure their positions with this same gap.
+    gap: CARD_GAP,
+    paddingBottom: 24,
   },
   pressed: {
     opacity: 0.6,
