@@ -13,6 +13,7 @@ import EquipmentCard, {
   type Equipment,
   type ReorderState,
 } from "@/components/EquipmentCard";
+import { EQUIPMENT_STORAGE_KEY, onAppDataReset } from "@/lib/appData";
 
 const SEED_EQUIPMENT: Equipment[] = [
   {
@@ -37,8 +38,9 @@ const SEED_EQUIPMENT: Equipment[] = [
 
 const AMBER = "#FCBA28";
 
-// AsyncStorage key the equipment list is saved under.
-const STORAGE_KEY = "equipment";
+// AsyncStorage key the equipment list is saved under (shared with the
+// Settings tab's reset).
+const STORAGE_KEY = EQUIPMENT_STORAGE_KEY;
 
 // Checks that saved data really is a list of equipment, so a corrupt or
 // outdated value can't crash the screen.
@@ -120,6 +122,10 @@ export default function HomeScreen() {
       },
     );
   }, [equipment, hasLoaded]);
+
+  // 3) When Settings resets all data: go back to the seed equipment (the
+  // save effect above then stores it as the new starting point).
+  useEffect(() => onAppDataReset(() => setEquipment(SEED_EQUIPMENT)), []);
 
   // Track the list's scroll position so the floating copy lines up.
   const onScroll = useAnimatedScrollHandler((event) => {

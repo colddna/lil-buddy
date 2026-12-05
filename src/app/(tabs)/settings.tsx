@@ -1,6 +1,8 @@
 import { StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import ResetDataRow from "@/components/ResetDataRow";
+
 // Placeholder rows; nothing is tappable yet.
 const SETTINGS = [
   { id: "theme", label: "Theme", value: "Dark" },
@@ -23,6 +25,9 @@ export default function SettingsScreen() {
           </View>
         ))}
       </View>
+
+      <Text style={styles.sectionLabel}>Data</Text>
+      <ResetDataRow />
     </SafeAreaView>
   );
 }
@@ -49,6 +54,15 @@ const styles = StyleSheet.create({
   list: {
     marginTop: 28,
     gap: 12,
+  },
+  sectionLabel: {
+    marginTop: 28,
+    marginBottom: 10,
+    fontSize: 13,
+    fontWeight: "600",
+    letterSpacing: 0.5,
+    textTransform: "uppercase",
+    color: "#737373",
   },
   row: {
     flexDirection: "row",
