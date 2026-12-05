@@ -19,7 +19,7 @@ const INITIAL_TABS: TrackerTab[] = [
   { id: "settings", title: "Settings", completedToday: false },
 ];
 
-export default function Index() {
+export default function HomeScreen() {
   const [tabs, setTabs] = useState<TrackerTab[]>(INITIAL_TABS);
 
   function toggleDone(id: string) {
