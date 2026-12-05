@@ -1,44 +1,78 @@
 import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-type TrackerTab = {
+type Equipment = {
   id: string;
   title: string;
+  maintenanceTask: string;
   completedToday: boolean;
-  // Accent color for this row's Done button.
-  color: string;
 };
 
-// Hard-coded for the scaffold; the add form comes in S2.
-const INITIAL_TABS: TrackerTab[] = [
+const SEED_EQUIPMENT: Equipment[] = [
   {
-    id: "equipment",
-    title: "Equipment",
+    id: "1",
+    title: "Miller XMT 400",
+    maintenanceTask: "Inspect welding cables",
     completedToday: false,
-    color: "#FCBA28", // amber
   },
   {
-    id: "maintenance-history",
-    title: "Maintenance History",
+    id: "2",
+    title: "Air Compressor",
+    maintenanceTask: "Change oil",
     completedToday: false,
-    color: "#60A5FA", // blue
   },
   {
-    id: "settings",
-    title: "Settings",
+    id: "3",
+    title: "Plasma Cutter",
+    maintenanceTask: "Inspect consumables",
     completedToday: false,
-    color: "#A78BFA", // violet
   },
 ];
 
+const AMBER = "#FCBA28";
+const GREEN = "#4ADE80";
+
+// A tapped Done button fills with one of these, cycling by position in
+// the list, so neighbouring cards get different colors.
+const DONE_COLORS = [AMBER, "#60A5FA", "#A78BFA"]; // amber, blue, violet
+
 export default function HomeScreen() {
-  const [tabs, setTabs] = useState<TrackerTab[]>(INITIAL_TABS);
+  const [equipment, setEquipment] = useState<Equipment[]>(SEED_EQUIPMENT);
+  const [newEquipment, setNewEquipment] = useState("");
+  const [newMaintenance, setNewMaintenance] = useState("");
+
+  const canAdd =
+    newEquipment.trim().length > 0 && newMaintenance.trim().length > 0;
+
+  function addEquipment() {
+    if (!canAdd) return;
+    setEquipment((current) => [
+      ...current,
+      {
+        id: Date.now().toString(),
+        title: newEquipment.trim(),
+        maintenanceTask: newMaintenance.trim(),
+        completedToday: false,
+      },
+    ]);
+    setNewEquipment("");
+    setNewMaintenance("");
+  }
 
   function toggleDone(id: string) {
-    setTabs((current) =>
-      current.map((tab) =>
-        tab.id === id ? { ...tab, completedToday: !tab.completedToday } : tab,
+    setEquipment((current) =>
+      current.map((item) =>
+        item.id === id
+          ? { ...item, completedToday: !item.completedToday }
+          : item,
       ),
     );
   }
@@ -51,61 +85,97 @@ export default function HomeScreen() {
         Keeping you and your equipment running.
       </Text>
 
-      <View style={styles.list}>
-        {tabs.map((tab) => (
-          <View key={tab.id} style={styles.row}>
-            <Text
-              style={[
-                styles.rowTitle,
-                tab.completedToday && styles.rowTitleDone,
-              ]}
-            >
-              {tab.title}
-            </Text>
-
-            <Pressable
-              onPress={() => toggleDone(tab.id)}
-              accessibilityRole="checkbox"
-              accessibilityState={{ checked: tab.completedToday }}
-              accessibilityLabel={`${tab.title} done today`}
-              hitSlop={8}
-              // Green outline by default. Once done, it fills with the tab's
-              // own color, which comes from the data, so it can't live in
-              // StyleSheet.create.
-              style={({ pressed }) => [
-                styles.doneButton,
-                tab.completedToday && {
-                  borderColor: tab.color,
-                  backgroundColor: tab.color,
-                },
-                pressed && styles.pressed,
-              ]}
-            >
-              <Text
-                style={[
-                  styles.doneText,
-                  tab.completedToday && styles.doneTextActive,
-                ]}
-              >
-                Done
-              </Text>
-            </Pressable>
-          </View>
-        ))}
-
-        {/* No onPress yet: the add form comes in S2. */}
+      <View style={styles.form}>
+        <TextInput
+          style={styles.input}
+          value={newEquipment}
+          onChangeText={setNewEquipment}
+          placeholder="Equipment (e.g. Miller XMT 400)"
+          placeholderTextColor="#737373"
+          accessibilityLabel="New equipment name"
+          returnKeyType="next"
+        />
+        <TextInput
+          style={styles.input}
+          value={newMaintenance}
+          onChangeText={setNewMaintenance}
+          placeholder="Maintenance task (e.g. Change oil)"
+          placeholderTextColor="#737373"
+          accessibilityLabel="Maintenance task"
+          returnKeyType="done"
+          onSubmitEditing={addEquipment}
+        />
         <Pressable
+          onPress={addEquipment}
+          disabled={!canAdd}
           accessibilityRole="button"
-          style={({ pressed }) => [styles.addButton, pressed && styles.pressed]}
+          accessibilityState={{ disabled: !canAdd }}
+          style={({ pressed }) => [
+            styles.addButton,
+            !canAdd && styles.addButtonDisabled,
+            pressed && styles.pressed,
+          ]}
         >
-          <Text style={styles.addText}>+ Add equipment</Text>
+          <Text style={styles.addText}>Add</Text>
         </Pressable>
       </View>
+
+      <FlatList
+        data={equipment}
+        keyExtractor={(item) => item.id}
+        style={styles.list}
+        contentContainerStyle={styles.listContent}
+        keyboardShouldPersistTaps="handled"
+        renderItem={({ item, index }) => {
+          const doneColor = DONE_COLORS[index % DONE_COLORS.length];
+          return (
+            <View style={styles.card}>
+              <View style={styles.cardText}>
+                <Text
+                  style={[
+                    styles.cardTitle,
+                    item.completedToday && styles.cardTitleDone,
+                  ]}
+                >
+                  {item.title}
+                </Text>
+                <Text style={styles.cardTask}>{item.maintenanceTask}</Text>
+              </View>
+
+              <Pressable
+                onPress={() => toggleDone(item.id)}
+                accessibilityRole="checkbox"
+                accessibilityState={{ checked: item.completedToday }}
+                accessibilityLabel={`${item.title}: ${item.maintenanceTask} done today`}
+                hitSlop={8}
+                // Green outline by default. Once done, it fills with this
+                // card's color, which is picked at render time, so it can't
+                // live in StyleSheet.create.
+                style={({ pressed }) => [
+                  styles.doneButton,
+                  item.completedToday && {
+                    borderColor: doneColor,
+                    backgroundColor: doneColor,
+                  },
+                  pressed && styles.pressed,
+                ]}
+              >
+                <Text
+                  style={[
+                    styles.doneText,
+                    item.completedToday && styles.doneTextActive,
+                  ]}
+                >
+                  Done
+                </Text>
+              </Pressable>
+            </View>
+          );
+        }}
+      />
     </SafeAreaView>
   );
 }
-
-const GREEN = "#4ADE80";
 
 const styles = StyleSheet.create({
   container: {
@@ -126,14 +196,45 @@ const styles = StyleSheet.create({
     color: "#A3A3A3",
     textAlign: "center",
   },
-  list: {
+  form: {
     marginTop: 28,
-    gap: 12,
+    gap: 10,
   },
-  row: {
+  input: {
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+    fontSize: 16,
+    color: "#F5F5F5",
+    backgroundColor: "#1E1E1E",
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: "#2C2C2C",
+  },
+  addButton: {
+    alignItems: "center",
+    paddingVertical: 14,
+    borderRadius: 12,
+    backgroundColor: AMBER,
+  },
+  addButtonDisabled: {
+    opacity: 0.4,
+  },
+  addText: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#121212",
+  },
+  list: {
+    flex: 1,
+    marginTop: 24,
+  },
+  listContent: {
+    gap: 12,
+    paddingBottom: 24,
+  },
+  card: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
     paddingVertical: 14,
     paddingHorizontal: 16,
     backgroundColor: "#1E1E1E",
@@ -141,18 +242,26 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     borderColor: "#2C2C2C",
   },
-  rowTitle: {
+  cardText: {
     flex: 1,
     marginRight: 12,
+  },
+  cardTitle: {
     fontSize: 17,
+    fontWeight: "600",
     color: "#F5F5F5",
   },
-  rowTitleDone: {
+  cardTitleDone: {
     color: "#737373",
     textDecorationLine: "line-through",
   },
+  cardTask: {
+    marginTop: 2,
+    fontSize: 14,
+    color: "#A3A3A3",
+  },
   // Default (not done) look: green outline. When done, the border and
-  // background switch to the tab's own color in the JSX.
+  // background switch to the card's color in the JSX.
   doneButton: {
     paddingVertical: 8,
     paddingHorizontal: 16,
@@ -167,19 +276,6 @@ const styles = StyleSheet.create({
   },
   doneTextActive: {
     color: "#121212",
-  },
-  addButton: {
-    alignItems: "center",
-    paddingVertical: 14,
-    borderRadius: 12,
-    borderWidth: 1,
-    borderStyle: "dashed",
-    borderColor: "#3A3A3A",
-  },
-  addText: {
-    fontSize: 16,
-    fontWeight: "600",
-    color: "#D4D4D4",
   },
   pressed: {
     opacity: 0.6,
