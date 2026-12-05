@@ -1,5 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
+import { clearHistory } from "@/lib/history";
+
 // AsyncStorage key the equipment list is saved under.
 export const EQUIPMENT_STORAGE_KEY = "equipment";
 
@@ -18,11 +20,13 @@ export function onAppDataReset(listener: Listener) {
   };
 }
 
-// Wipes every equipment card, the starter ones included, then tells
+// Wipes every equipment card, the starter ones included, and the
+// maintenance history, then tells
 // subscribed screens to reset. It saves an empty list rather than removing
 // the key: a missing key means "first launch", which would bring the
 // starter equipment back.
 export async function resetAppData() {
   await AsyncStorage.setItem(EQUIPMENT_STORAGE_KEY, "[]");
+  await clearHistory();
   resetListeners.forEach((listener) => listener());
 }

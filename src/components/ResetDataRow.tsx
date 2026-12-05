@@ -102,8 +102,8 @@ export default function ResetDataRow() {
           <Text style={styles.confirmTitle}>Erase all equipment?</Text>
           <Text style={styles.confirmText}>
             Every equipment card will be deleted, including the starter
-            equipment, along with all Done marks and times. This can&rsquo;t be
-            undone.
+            equipment, along with all Done marks, times and maintenance history.
+            This can&rsquo;t be undone.
           </Text>
           <View style={styles.confirmButtons}>
             <Pressable

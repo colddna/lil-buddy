@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated, {
   useAnimatedScrollHandler,
@@ -14,6 +14,7 @@ import EquipmentCard, {
   type ReorderState,
 } from "@/components/EquipmentCard";
 import { EQUIPMENT_STORAGE_KEY, onAppDataReset } from "@/lib/appData";
+import { addHistoryEntry } from "@/lib/history";
 
 const SEED_EQUIPMENT: Equipment[] = [
   {
@@ -123,6 +124,34 @@ export default function HomeScreen() {
         console.warn("Couldn't save equipment", error);
       },
     );
+  }, [equipment, hasLoaded]);
+
+  // 4) Log Done marks to Maintenance History. Compares each card's
+  // completedAt with last time: a new time adds an entry. Undoing Done
+  // leaves the history alone; entries only go via Clear all or Reset.
+  const lastCompletedAt = useRef<Map<string, string | undefined> | null>(null);
+  useEffect(() => {
+    if (!hasLoaded) return;
+    const previous = lastCompletedAt.current;
+    lastCompletedAt.current = new Map(
+      equipment.map((item) => [item.id, item.completedAt]),
+    );
+    // The first look after loading is just the starting point.
+    if (previous === null) return;
+    for (const item of equipment) {
+      // Skip newly added cards and ones whose Done time didn't change.
+      if (!previous.has(item.id)) continue;
+      const before = previous.get(item.id);
+      if (before === item.completedAt) continue;
+      if (item.completedAt) {
+        addHistoryEntry({
+          equipmentId: item.id,
+          title: item.title,
+          maintenanceTask: item.maintenanceTask,
+          completedAt: item.completedAt,
+        });
+      }
+    }
   }, [equipment, hasLoaded]);
 
   // 3) When Settings resets all data: empty the list, starter cards too.

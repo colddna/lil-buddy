@@ -11,20 +11,11 @@ import {
 
 import type { Equipment } from "@/components/EquipmentCard";
 import { EQUIPMENT_STORAGE_KEY } from "@/lib/appData";
+import { formatStamp } from "@/lib/dates";
 
 const AMBER = "#FCBA28";
 const BACKGROUND = "#121212";
 const TEXT = "#F5F5F5";
-
-// "Dec 5, 2026, 3:42 PM", in the phone's own language and time zone.
-function formatStamp(iso: string) {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return null;
-  return date.toLocaleString(undefined, {
-    dateStyle: "medium",
-    timeStyle: "short",
-  });
-}
 
 // What the "Last done" section says for this item.
 function lastDoneText(item: Equipment) {
