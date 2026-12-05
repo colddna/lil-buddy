@@ -56,9 +56,18 @@ function updateHistory(change: (list: HistoryEntry[]) => HistoryEntry[]) {
 
 export function addHistoryEntry(entry: Omit<HistoryEntry, "id">) {
   return updateHistory((list) => [
-    { ...entry, id: `${entry.equipmentId}-${entry.completedAt}` },
+    // Unique even if the same day is logged twice.
+    {
+      ...entry,
+      id: `${entry.equipmentId}-${entry.completedAt}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    },
     ...list,
   ]);
+}
+
+// Removes a single entry (swiped away on the history tab).
+export function removeHistoryEntry(entryId: string) {
+  return updateHistory((list) => list.filter((entry) => entry.id !== entryId));
 }
 
 export function clearHistory() {

@@ -10,8 +10,14 @@ import {
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
-import { formatStamp } from "@/lib/dates";
-import { clearHistory, loadHistory, type HistoryEntry } from "@/lib/history";
+import ConfirmDialog from "@/components/ConfirmDialog";
+import HistoryRow from "@/components/HistoryRow";
+import {
+  clearHistory,
+  loadHistory,
+  removeHistoryEntry,
+  type HistoryEntry,
+} from "@/lib/history";
 
 const RED = "#F87171";
 
@@ -19,6 +25,9 @@ export default function MaintenanceHistoryScreen() {
   const [entries, setEntries] = useState<HistoryEntry[]>([]);
   // Whether the "Are you sure?" pop-up is open.
   const [confirming, setConfirming] = useState(false);
+  // The single entry a swipe asked to delete (null when none).
+  const [deleteId, setDeleteId] = useState<string | null>(null);
+  const entryToDelete = entries.find((entry) => entry.id === deleteId);
 
   // Reload every time this tab comes into view, so Done marks made on the
   // Equipment tab show up straight away.
@@ -42,6 +51,12 @@ export default function MaintenanceHistoryScreen() {
     await clearHistory();
     setEntries([]);
     setConfirming(false);
+  }
+
+  async function confirmDeleteOne(entryId: string) {
+    await removeHistoryEntry(entryId);
+    setEntries((current) => current.filter((entry) => entry.id !== entryId));
+    setDeleteId(null);
   }
 
   const isEmpty = entries.length === 0;
@@ -84,17 +99,21 @@ export default function MaintenanceHistoryScreen() {
           </Text>
         }
         renderItem={({ item }) => (
-          <View style={styles.row}>
-            <View style={styles.rowText}>
-              <Text style={styles.rowTitle}>{item.title}</Text>
-              <Text style={styles.rowTask}>{item.maintenanceTask}</Text>
-            </View>
-            <Text style={styles.stamp}>
-              {formatStamp(item.completedAt) ?? "Unknown time"}
-            </Text>
-          </View>
+          <HistoryRow entry={item} onRequestDelete={setDeleteId} />
         )}
       />
+
+      {/* Swiping a row left or right asks before deleting just that one. */}
+      {entryToDelete && (
+        <ConfirmDialog
+          title="Delete this entry?"
+          message={`${entryToDelete.title}: ${entryToDelete.maintenanceTask} will be removed from your maintenance history. This can't be undone.`}
+          confirmLabel="Delete"
+          cancelLabel="Keep"
+          onConfirm={() => confirmDeleteOne(entryToDelete.id)}
+          onCancel={() => setDeleteId(null)}
+        />
+      )}
 
       {/* "Are you sure?" pop-up. No (or the Android back button) closes it
           and nothing changes; Yes clears the history. */}
@@ -196,36 +215,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: "#8A8A8A",
     textAlign: "center",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-    backgroundColor: "#1E1E1E",
-    borderRadius: 12,
-    borderWidth: 1,
-    borderColor: "#2C2C2C",
-  },
-  rowText: {
-    flex: 1,
-    marginRight: 12,
-  },
-  rowTitle: {
-    fontSize: 17,
-    fontWeight: "600",
-    color: "#F5F5F5",
-  },
-  rowTask: {
-    marginTop: 2,
-    fontSize: 14,
-    color: "#A3A3A3",
-  },
-  stamp: {
-    maxWidth: 150,
-    fontSize: 13,
-    color: "#A3A3A3",
-    textAlign: "right",
   },
   backdrop: {
     flex: 1,

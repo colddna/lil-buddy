@@ -27,8 +27,10 @@ export type Equipment = {
   id: string;
   title: string;
   maintenanceTask: string;
+  // Older saves used this to show a card as done; cards no longer stay
+  // "done", so it is kept only so saved data still loads.
   completedToday: boolean;
-  // When it was last marked done (ISO date-time). Cleared on undo.
+  // Most recent completion (ISO date-time).
   completedAt?: string;
 };
 
@@ -113,7 +115,7 @@ function slotOffset(
 type CardContentProps = {
   item: Equipment;
   index: number;
-  onSetDone?: (id: string, done: boolean) => void;
+  onDone?: (id: string) => void;
   onMove?: (id: string, direction: -1 | 1) => void;
   onStartEdit?: () => void;
   // Tapping the text opens the detail screen. Off for the floating copy.
@@ -136,7 +138,7 @@ function disableLinkDrag(node: object | null) {
 function CardContent({
   item,
   index,
-  onSetDone,
+  onDone,
   onMove,
   onStartEdit,
   linked = false,
@@ -191,22 +193,8 @@ function CardContent({
         >
           {({ pressed }) => (
             <View style={linked && pressed && styles.pressed}>
-              <Text
-                style={[
-                  styles.cardTitle,
-                  item.completedToday && styles.cardTitleDone,
-                ]}
-              >
-                {item.title}
-              </Text>
-              <Text
-                style={[
-                  styles.cardTask,
-                  item.completedToday && styles.cardTaskDone,
-                ]}
-              >
-                {item.maintenanceTask}
-              </Text>
+              <Text style={styles.cardTitle}>{item.title}</Text>
+              <Text style={styles.cardTask}>{item.maintenanceTask}</Text>
             </View>
           )}
         </Pressable>
@@ -222,26 +210,15 @@ function CardContent({
         <Text style={styles.editText}>Edit</Text>
       </Pressable>
 
+      {/* Logs a completion each time; it doesn't stay highlighted. */}
       <Pressable
-        onPress={() => onSetDone?.(item.id, !item.completedToday)}
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: item.completedToday }}
-        accessibilityLabel={`${item.title}: ${item.maintenanceTask} done today`}
+        onPress={() => onDone?.(item.id)}
+        accessibilityRole="button"
+        accessibilityLabel={`Mark ${item.title} done: ${item.maintenanceTask}`}
         hitSlop={8}
-        style={({ pressed }) => [
-          styles.doneButton,
-          item.completedToday && styles.doneButtonActive,
-          pressed && styles.pressed,
-        ]}
+        style={({ pressed }) => [styles.doneButton, pressed && styles.pressed]}
       >
-        <Text
-          style={[
-            styles.doneText,
-            item.completedToday && styles.doneTextActive,
-          ]}
-        >
-          Done
-        </Text>
+        <Text style={styles.doneText}>Done</Text>
       </Pressable>
     </>
   );
@@ -383,7 +360,8 @@ type EquipmentCardProps = {
   item: Equipment;
   index: number;
   reorder: ReorderState;
-  onSetDone: (id: string, done: boolean) => void;
+  onDone: (id: string) => void;
+  onSwipeDelete: (id: string) => void;
   onDragStart: (id: string) => void;
   onDragEnd: (id: string, toIndex: number) => void;
   onMove: (id: string, direction: -1 | 1) => void;
@@ -392,7 +370,8 @@ type EquipmentCardProps = {
 };
 
 // One equipment card.
-// - Swipe right past SWIPE_THRESHOLD to mark it done, left to undo.
+// - Swipe right past SWIPE_THRESHOLD to mark it done, left to delete it
+//   (both ask first).
 // - Hold for LONG_PRESS_MS, then drag up or down to reorder. While
 //   dragging, this card stays put (invisible) and DragOverlay draws a
 //   floating copy that follows the finger.
@@ -401,7 +380,8 @@ export default function EquipmentCard({
   item,
   index,
   reorder,
-  onSetDone,
+  onDone,
+  onSwipeDelete,
   onDragStart,
   onDragEnd,
   onMove,
@@ -441,9 +421,9 @@ export default function EquipmentCard({
       if (!event.canceled) {
         // State lives in React (the JS thread), so hop back there.
         if (event.translationX > SWIPE_THRESHOLD) {
-          scheduleOnRN(onSetDone, item.id, true); // right: done
+          scheduleOnRN(onDone, item.id); // right: done
         } else if (event.translationX < -SWIPE_THRESHOLD) {
-          scheduleOnRN(onSetDone, item.id, false); // left: undo
+          scheduleOnRN(onSwipeDelete, item.id); // left: delete
         }
       }
       translateX.set(withSpring(0));
@@ -564,7 +544,7 @@ export default function EquipmentCard({
           <CardContent
             item={item}
             index={index}
-            onSetDone={onSetDone}
+            onDone={onDone}
             onMove={onMove}
             onStartEdit={() => setEditing(true)}
             linked
@@ -658,20 +638,10 @@ const styles = StyleSheet.create({
     fontWeight: "600",
     color: "#F5F5F5",
   },
-  // Completed: the card keeps its normal color; only the text is
-  // struck through (and the Done button fills in).
-  cardTitleDone: {
-    color: "#737373",
-    textDecorationLine: "line-through",
-  },
   cardTask: {
     marginTop: 2,
     fontSize: 14,
     color: "#A3A3A3",
-  },
-  cardTaskDone: {
-    color: "#737373",
-    textDecorationLine: "line-through",
   },
   // Edit: quiet grey outline, so Done stays the main action.
   editButton: {
@@ -771,7 +741,7 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     color: "#121212",
   },
-  // Default (not done) look: green outline. Done: filled amber.
+  // Green outline; it stays this way after being pressed.
   doneButton: {
     paddingVertical: 8,
     paddingHorizontal: 16,
@@ -779,17 +749,10 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     borderColor: GREEN,
   },
-  doneButtonActive: {
-    borderColor: AMBER,
-    backgroundColor: AMBER,
-  },
   doneText: {
     fontSize: 15,
     fontWeight: "600",
     color: GREEN,
-  },
-  doneTextActive: {
-    color: "#121212",
   },
   pressed: {
     opacity: 0.6,

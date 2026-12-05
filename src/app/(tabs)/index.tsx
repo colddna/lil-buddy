@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import Animated, {
   useAnimatedScrollHandler,
@@ -8,6 +8,7 @@ import Animated, {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 import CompletionDialog from "@/components/CompletionDialog";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import EquipmentCard, {
   CARD_GAP,
   DragOverlay,
@@ -127,34 +128,6 @@ export default function HomeScreen() {
     );
   }, [equipment, hasLoaded]);
 
-  // 4) Log Done marks to Maintenance History. Compares each card's
-  // completedAt with last time: a new time adds an entry. Undoing Done
-  // leaves the history alone; entries only go via Clear all or Reset.
-  const lastCompletedAt = useRef<Map<string, string | undefined> | null>(null);
-  useEffect(() => {
-    if (!hasLoaded) return;
-    const previous = lastCompletedAt.current;
-    lastCompletedAt.current = new Map(
-      equipment.map((item) => [item.id, item.completedAt]),
-    );
-    // The first look after loading is just the starting point.
-    if (previous === null) return;
-    for (const item of equipment) {
-      // Skip newly added cards and ones whose Done time didn't change.
-      if (!previous.has(item.id)) continue;
-      const before = previous.get(item.id);
-      if (before === item.completedAt) continue;
-      if (item.completedAt) {
-        addHistoryEntry({
-          equipmentId: item.id,
-          title: item.title,
-          maintenanceTask: item.maintenanceTask,
-          completedAt: item.completedAt,
-        });
-      }
-    }
-  }, [equipment, hasLoaded]);
-
   // 3) When Settings resets all data: empty the list, starter cards too.
   useEffect(() => onAppDataReset(() => setEquipment([])), []);
 
@@ -196,50 +169,32 @@ export default function HomeScreen() {
     setNewMaintenance("");
   }
 
-  // Swipes set an explicit value (right = done, left = not done); the Done
-  // button passes the opposite of the current value to toggle.
-  // Marking done stamps the given date and time (kept if it was already
-  // done); undoing clears it.
-  function setDone(id: string, done: boolean, completedAt = new Date()) {
+  // Logs one completion: adds it to Maintenance History and, if it's the
+  // newest one, makes it the card's "last done" time.
+  function recordCompletion(item: Equipment, completedAt: Date) {
+    const stamp = completedAt.toISOString();
+    addHistoryEntry({
+      equipmentId: item.id,
+      title: item.title,
+      maintenanceTask: item.maintenanceTask,
+      completedAt: stamp,
+    });
     setEquipment((current) =>
-      current.map((item) => {
-        if (item.id !== id) return item;
-        if (!done) {
-          return { ...item, completedToday: false, completedAt: undefined };
-        }
-        return {
-          ...item,
-          completedToday: true,
-          completedAt:
-            item.completedToday && item.completedAt
-              ? item.completedAt
-              : completedAt.toISOString(),
-        };
-      }),
+      current.map((entry) =>
+        entry.id === item.id &&
+        (!entry.completedAt || stamp > entry.completedAt)
+          ? { ...entry, completedAt: stamp }
+          : entry,
+      ),
     );
   }
 
-  // The card currently asking "completed today or another date?".
+  // The card asking "completed today or another date?" (Done or swipe
+  // right), and the one asking "delete?" (swipe left).
   const [pendingDoneId, setPendingDoneId] = useState<string | null>(null);
   const pendingItem = equipment.find((item) => item.id === pendingDoneId);
-
-  // Always the latest list, for handlers the swipe gesture calls later.
-  const equipmentRef = useRef(equipment);
-  useLayoutEffect(() => {
-    equipmentRef.current = equipment;
-  }, [equipment]);
-
-  // Done button or swipe. Marking done asks when it was completed first;
-  // undoing happens straight away. Already-done cards ignore another
-  // "done".
-  function requestSetDone(id: string, done: boolean) {
-    if (!done) {
-      setDone(id, false);
-      return;
-    }
-    const item = equipmentRef.current.find((entry) => entry.id === id);
-    if (item && !item.completedToday) setPendingDoneId(id);
-  }
+  const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const deleteItem = equipment.find((item) => item.id === pendingDeleteId);
 
   function deleteEquipment(id: string) {
     setEquipment((current) => current.filter((item) => item.id !== id));
@@ -331,7 +286,8 @@ export default function HomeScreen() {
               item={item}
               index={index}
               reorder={reorder}
-              onSetDone={requestSetDone}
+              onDone={setPendingDoneId}
+              onSwipeDelete={setPendingDeleteId}
               onDragStart={setDraggingId}
               onDragEnd={finishDrag}
               onMove={moveByOne}
@@ -357,10 +313,24 @@ export default function HomeScreen() {
           key={pendingItem.id}
           item={pendingItem}
           onConfirm={(completedAt) => {
-            setDone(pendingItem.id, true, completedAt);
+            recordCompletion(pendingItem, completedAt);
             setPendingDoneId(null);
           }}
           onCancel={() => setPendingDoneId(null)}
+        />
+      )}
+
+      {deleteItem && (
+        <ConfirmDialog
+          title={`Delete ${deleteItem.title}?`}
+          message="This card will be removed from your equipment list. Its maintenance history stays. This can't be undone."
+          confirmLabel="Delete"
+          cancelLabel="Keep"
+          onConfirm={() => {
+            deleteEquipment(deleteItem.id);
+            setPendingDeleteId(null);
+          }}
+          onCancel={() => setPendingDeleteId(null)}
         />
       )}
     </SafeAreaView>
