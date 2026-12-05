@@ -54,7 +54,9 @@ function isEquipmentList(value: unknown): value is Equipment[] {
         typeof item.id === "string" &&
         typeof item.title === "string" &&
         typeof item.maintenanceTask === "string" &&
-        typeof item.completedToday === "boolean",
+        typeof item.completedToday === "boolean" &&
+        (item.completedAt === undefined ||
+          typeof item.completedAt === "string"),
     )
   );
 }
@@ -123,9 +125,8 @@ export default function HomeScreen() {
     );
   }, [equipment, hasLoaded]);
 
-  // 3) When Settings resets all data: go back to the seed equipment (the
-  // save effect above then stores it as the new starting point).
-  useEffect(() => onAppDataReset(() => setEquipment(SEED_EQUIPMENT)), []);
+  // 3) When Settings resets all data: empty the list, starter cards too.
+  useEffect(() => onAppDataReset(() => setEquipment([])), []);
 
   // Track the list's scroll position so the floating copy lines up.
   const onScroll = useAnimatedScrollHandler((event) => {
@@ -167,10 +168,35 @@ export default function HomeScreen() {
 
   // Swipes set an explicit value (right = done, left = not done); the Done
   // button passes the opposite of the current value to toggle.
+  // Marking done stamps the date and time (kept if it was already done);
+  // undoing clears it.
   function setDone(id: string, done: boolean) {
     setEquipment((current) =>
+      current.map((item) => {
+        if (item.id !== id) return item;
+        if (!done) {
+          return { ...item, completedToday: false, completedAt: undefined };
+        }
+        return {
+          ...item,
+          completedToday: true,
+          completedAt:
+            item.completedToday && item.completedAt
+              ? item.completedAt
+              : new Date().toISOString(),
+        };
+      }),
+    );
+  }
+
+  function deleteEquipment(id: string) {
+    setEquipment((current) => current.filter((item) => item.id !== id));
+  }
+
+  function editEquipment(id: string, title: string, maintenanceTask: string) {
+    setEquipment((current) =>
       current.map((item) =>
-        item.id === id ? { ...item, completedToday: done } : item,
+        item.id === id ? { ...item, title, maintenanceTask } : item,
       ),
     );
   }
@@ -243,6 +269,11 @@ export default function HomeScreen() {
           scrollEventThrottle={16}
           // Hold the list still while a card is being dragged.
           scrollEnabled={draggingId === null}
+          ListEmptyComponent={
+            <Text style={styles.empty}>
+              No equipment yet. Add your first one above.
+            </Text>
+          }
           renderItem={({ item, index }) => (
             <EquipmentCard
               item={item}
@@ -252,6 +283,8 @@ export default function HomeScreen() {
               onDragStart={setDraggingId}
               onDragEnd={finishDrag}
               onMove={moveByOne}
+              onEdit={editEquipment}
+              onDelete={deleteEquipment}
             />
           )}
         />
@@ -321,6 +354,12 @@ const styles = StyleSheet.create({
   list: {
     flex: 1,
     marginTop: 24,
+  },
+  empty: {
+    marginTop: 24,
+    fontSize: 15,
+    color: "#8A8A8A",
+    textAlign: "center",
   },
   listScroll: {
     flex: 1,

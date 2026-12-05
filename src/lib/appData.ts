@@ -7,7 +7,7 @@ type Listener = () => void;
 
 // Screens that need to know when all data has been reset. The Equipment
 // tab stays alive in the background, so clearing storage alone wouldn't
-// change what it shows; it subscribes here and goes back to its defaults.
+// change what it shows; it subscribes here and empties its list.
 const resetListeners = new Set<Listener>();
 
 // Returns an unsubscribe function, so it can be returned from useEffect.
@@ -18,8 +18,11 @@ export function onAppDataReset(listener: Listener) {
   };
 }
 
-// Deletes the app's saved data, then tells subscribed screens to reset.
+// Wipes every equipment card, the starter ones included, then tells
+// subscribed screens to reset. It saves an empty list rather than removing
+// the key: a missing key means "first launch", which would bring the
+// starter equipment back.
 export async function resetAppData() {
-  await AsyncStorage.removeItem(EQUIPMENT_STORAGE_KEY);
+  await AsyncStorage.setItem(EQUIPMENT_STORAGE_KEY, "[]");
   resetListeners.forEach((listener) => listener());
 }

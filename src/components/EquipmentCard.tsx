@@ -1,7 +1,11 @@
+import { Link } from "expo-router";
+import { useState } from "react";
 import {
+  Platform,
   Pressable,
   StyleSheet,
   Text,
+  TextInput,
   View,
   type AccessibilityActionEvent,
 } from "react-native";
@@ -24,6 +28,8 @@ export type Equipment = {
   title: string;
   maintenanceTask: string;
   completedToday: boolean;
+  // When it was last marked done (ISO date-time). Cleared on undo.
+  completedAt?: string;
 };
 
 // Drag state shared by every card. Shared values live on the UI thread,
@@ -40,6 +46,7 @@ export type ReorderState = {
 
 const AMBER = "#FCBA28";
 const GREEN = "#4ADE80";
+const RED = "#F87171";
 const CARD_BG = "#1E1E1E";
 const CARD_BG_LIFTED = "#262626";
 const CARD_BORDER = "#2C2C2C";
@@ -108,14 +115,43 @@ type CardContentProps = {
   index: number;
   onSetDone?: (id: string, done: boolean) => void;
   onMove?: (id: string, direction: -1 | 1) => void;
+  onStartEdit?: () => void;
+  // Tapping the text opens the detail screen. Off for the floating copy.
+  linked?: boolean;
+  // Set to true by the card's swipe or drag, so that touch doesn't also
+  // count as a tap on the link.
+  panned?: SharedValue<boolean>;
 };
+
+// On the web the link is a real <a>, and browsers let you drag links,
+// which would steal the swipe. Turn that off.
+function disableLinkDrag(node: object | null) {
+  if (Platform.OS === "web" && node) {
+    (node as unknown as HTMLElement).setAttribute("draggable", "false");
+  }
+}
 
 // What's inside a card: priority badge, text and Done button. Used by the
 // real card and by the floating copy shown while dragging.
-function CardContent({ item, index, onSetDone, onMove }: CardContentProps) {
+function CardContent({
+  item,
+  index,
+  onSetDone,
+  onMove,
+  onStartEdit,
+  linked = false,
+  panned,
+}: CardContentProps) {
   function handleAccessibilityAction(event: AccessibilityActionEvent) {
     if (event.nativeEvent.actionName === "moveUp") onMove?.(item.id, -1);
     if (event.nativeEvent.actionName === "moveDown") onMove?.(item.id, 1);
+  }
+
+  // Link checks this first: if the touch turned into a swipe or drag,
+  // preventDefault() tells it not to open the detail screen.
+  // (A touch event on phones, a mouse click on the web.)
+  function handlePress(event: { preventDefault: () => void }) {
+    if (panned?.get()) event.preventDefault();
   }
 
   return (
@@ -124,32 +160,67 @@ function CardContent({ item, index, onSetDone, onMove }: CardContentProps) {
         <Text style={styles.badgeText}>#{index + 1}</Text>
       </View>
 
-      <View
-        style={styles.cardText}
-        // Screen readers can't drag, so offer Move up / Move down actions.
-        accessible
-        accessibilityLabel={`Priority ${index + 1}: ${item.title}, ${item.maintenanceTask}`}
-        accessibilityHint="Swipe up or down to move this card"
-        accessibilityActions={[
-          { name: "moveUp", label: "Move up" },
-          { name: "moveDown", label: "Move down" },
-        ]}
-        onAccessibilityAction={handleAccessibilityAction}
+      {/* Tapping the text opens the detail screen (/equipment/{item.id}).
+          A swipe or drag that starts here never opens it. */}
+      <Link
+        href={{ pathname: "/equipment/[id]", params: { id: item.id } }}
+        asChild
+        disabled={!linked}
+        onPress={handlePress}
       >
-        <Text
-          style={[
-            styles.cardTitle,
-            item.completedToday && styles.cardTitleDone,
+        <Pressable
+          ref={disableLinkDrag}
+          // Link (asChild) only keeps a plain style object, so the pressed
+          // dimming goes on the inner View below. flex: 1 here keeps the
+          // text filling the card, which pushes Done to the far right.
+          style={styles.cardText}
+          // Screen readers can't drag, so offer Move up / Move down actions.
+          accessible
+          accessibilityRole={linked ? "link" : undefined}
+          accessibilityLabel={`Priority ${index + 1}: ${item.title}, ${item.maintenanceTask}`}
+          accessibilityHint={
+            linked
+              ? "Opens details. Swipe up or down to move this card"
+              : undefined
+          }
+          accessibilityActions={[
+            { name: "moveUp", label: "Move up" },
+            { name: "moveDown", label: "Move down" },
           ]}
+          onAccessibilityAction={handleAccessibilityAction}
         >
-          {item.title}
-        </Text>
-        <Text
-          style={[styles.cardTask, item.completedToday && styles.cardTaskDone]}
-        >
-          {item.maintenanceTask}
-        </Text>
-      </View>
+          {({ pressed }) => (
+            <View style={linked && pressed && styles.pressed}>
+              <Text
+                style={[
+                  styles.cardTitle,
+                  item.completedToday && styles.cardTitleDone,
+                ]}
+              >
+                {item.title}
+              </Text>
+              <Text
+                style={[
+                  styles.cardTask,
+                  item.completedToday && styles.cardTaskDone,
+                ]}
+              >
+                {item.maintenanceTask}
+              </Text>
+            </View>
+          )}
+        </Pressable>
+      </Link>
+
+      <Pressable
+        onPress={onStartEdit}
+        accessibilityRole="button"
+        accessibilityLabel={`Edit ${item.title}`}
+        hitSlop={8}
+        style={({ pressed }) => [styles.editButton, pressed && styles.pressed]}
+      >
+        <Text style={styles.editText}>Edit</Text>
+      </Pressable>
 
       <Pressable
         onPress={() => onSetDone?.(item.id, !item.completedToday)}
@@ -176,6 +247,138 @@ function CardContent({ item, index, onSetDone, onMove }: CardContentProps) {
   );
 }
 
+type EditFormProps = {
+  item: Equipment;
+  index: number;
+  onSave: (title: string, maintenanceTask: string) => void;
+  onCancel: () => void;
+  onDelete: () => void;
+};
+
+// The card while it's being edited: two inputs, then Delete on the left
+// and Cancel / Save on the right. Delete asks once more before removing.
+function EditForm({ item, index, onSave, onCancel, onDelete }: EditFormProps) {
+  const [title, setTitle] = useState(item.title);
+  const [maintenanceTask, setMaintenanceTask] = useState(item.maintenanceTask);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const canSave = title.trim().length > 0 && maintenanceTask.trim().length > 0;
+
+  if (confirmingDelete) {
+    return (
+      <>
+        <View style={styles.badge}>
+          <Text style={styles.badgeText}>#{index + 1}</Text>
+        </View>
+        <View style={styles.editForm} accessibilityLiveRegion="polite">
+          <Text style={styles.deleteTitle}>Delete {item.title}?</Text>
+          <Text style={styles.deleteMessage}>
+            This card and its Done history will be removed. This can&rsquo;t be
+            undone.
+          </Text>
+          <View style={styles.editActions}>
+            <Pressable
+              onPress={() => setConfirmingDelete(false)}
+              accessibilityRole="button"
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.cancelButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.cancelText}>Keep</Text>
+            </Pressable>
+            <Pressable
+              onPress={onDelete}
+              accessibilityRole="button"
+              accessibilityLabel={`Yes, delete ${item.title}`}
+              hitSlop={8}
+              style={({ pressed }) => [
+                styles.deleteConfirmButton,
+                pressed && styles.pressed,
+              ]}
+            >
+              <Text style={styles.deleteConfirmText}>Delete</Text>
+            </Pressable>
+          </View>
+        </View>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <View style={styles.badge}>
+        <Text style={styles.badgeText}>#{index + 1}</Text>
+      </View>
+
+      <View style={styles.editForm}>
+        <TextInput
+          value={title}
+          onChangeText={setTitle}
+          placeholder="Equipment"
+          placeholderTextColor="#6B6B6B"
+          accessibilityLabel={`Edit name of ${item.title}`}
+          autoFocus
+          returnKeyType="next"
+          style={styles.editInput}
+        />
+        <TextInput
+          value={maintenanceTask}
+          onChangeText={setMaintenanceTask}
+          placeholder="Maintenance task"
+          placeholderTextColor="#6B6B6B"
+          accessibilityLabel={`Edit maintenance task for ${item.title}`}
+          returnKeyType="done"
+          onSubmitEditing={() => {
+            if (canSave) onSave(title.trim(), maintenanceTask.trim());
+          }}
+          style={styles.editInput}
+        />
+        <View style={styles.editActions}>
+          <Pressable
+            onPress={() => setConfirmingDelete(true)}
+            accessibilityRole="button"
+            accessibilityLabel={`Delete ${item.title}`}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.deleteButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.deleteText}>Delete</Text>
+          </Pressable>
+          <View style={styles.spacer} />
+          <Pressable
+            onPress={onCancel}
+            accessibilityRole="button"
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.cancelButton,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.cancelText}>Cancel</Text>
+          </Pressable>
+          <Pressable
+            onPress={() => onSave(title.trim(), maintenanceTask.trim())}
+            disabled={!canSave}
+            accessibilityRole="button"
+            accessibilityState={{ disabled: !canSave }}
+            hitSlop={8}
+            style={({ pressed }) => [
+              styles.saveButton,
+              !canSave && styles.saveButtonDisabled,
+              pressed && styles.pressed,
+            ]}
+          >
+            <Text style={styles.saveText}>Save</Text>
+          </Pressable>
+        </View>
+      </View>
+    </>
+  );
+}
+
 type EquipmentCardProps = {
   item: Equipment;
   index: number;
@@ -184,6 +387,8 @@ type EquipmentCardProps = {
   onDragStart: (id: string) => void;
   onDragEnd: (id: string, toIndex: number) => void;
   onMove: (id: string, direction: -1 | 1) => void;
+  onEdit: (id: string, title: string, maintenanceTask: string) => void;
+  onDelete: (id: string) => void;
 };
 
 // One equipment card.
@@ -191,6 +396,7 @@ type EquipmentCardProps = {
 // - Hold for LONG_PRESS_MS, then drag up or down to reorder. While
 //   dragging, this card stays put (invisible) and DragOverlay draws a
 //   floating copy that follows the finger.
+// - Edit turns the card into a small form; gestures pause until it closes.
 export default function EquipmentCard({
   item,
   index,
@@ -199,15 +405,33 @@ export default function EquipmentCard({
   onDragStart,
   onDragEnd,
   onMove,
+  onEdit,
+  onDelete,
 }: EquipmentCardProps) {
+  // True while the card shows its edit form.
+  const [editing, setEditing] = useState(false);
+
   // How far the card is swiped sideways.
   const translateX = useSharedValue(0);
+  // True once this touch has become a swipe or drag (not a tap).
+  const panned = useSharedValue(false);
 
   const swipe = usePanGesture({
+    // No swiping while typing in the edit form.
+    enabled: !editing,
     // Only start after 10px of sideways movement (either way), and give up
     // if the finger moves 10px up or down first, so the list can scroll.
     activeOffsetX: [-10, 10],
     failOffsetY: [-10, 10],
+    // Finger down: a new touch starts out as a possible tap.
+    onBegin: () => {
+      "worklet";
+      panned.set(false);
+    },
+    onActivate: () => {
+      "worklet";
+      panned.set(true);
+    },
     onUpdate: (event) => {
       "worklet";
       translateX.set(event.translationX);
@@ -227,10 +451,12 @@ export default function EquipmentCard({
   });
 
   const drag = usePanGesture({
+    enabled: !editing,
     // Only activates after the finger has been held still this long.
     activateAfterLongPress: LONG_PRESS_MS,
     onActivate: () => {
       "worklet";
+      panned.set(true);
       const from = reorder.order.get().indexOf(item.id);
       reorder.fromIndex.set(from);
       reorder.toIndex.set(from);
@@ -323,12 +549,28 @@ export default function EquipmentCard({
           }, true);
         }}
       >
-        <CardContent
-          item={item}
-          index={index}
-          onSetDone={onSetDone}
-          onMove={onMove}
-        />
+        {editing ? (
+          <EditForm
+            item={item}
+            index={index}
+            onSave={(title, maintenanceTask) => {
+              onEdit(item.id, title, maintenanceTask);
+              setEditing(false);
+            }}
+            onCancel={() => setEditing(false)}
+            onDelete={() => onDelete(item.id)}
+          />
+        ) : (
+          <CardContent
+            item={item}
+            index={index}
+            onSetDone={onSetDone}
+            onMove={onMove}
+            onStartEdit={() => setEditing(true)}
+            linked
+            panned={panned}
+          />
+        )}
       </Animated.View>
     </GestureDetector>
   );
@@ -430,6 +672,104 @@ const styles = StyleSheet.create({
   cardTaskDone: {
     color: "#737373",
     textDecorationLine: "line-through",
+  },
+  // Edit: quiet grey outline, so Done stays the main action.
+  editButton: {
+    marginRight: 8,
+    paddingVertical: 8,
+    paddingHorizontal: 12,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: "#525252",
+  },
+  editText: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#D4D4D4",
+  },
+  editForm: {
+    flex: 1,
+    gap: 8,
+  },
+  editInput: {
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    fontSize: 15,
+    color: "#F5F5F5",
+    backgroundColor: "#121212",
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: "#3A3A3A",
+  },
+  editActions: {
+    flexDirection: "row",
+    justifyContent: "flex-end",
+    gap: 8,
+    marginTop: 2,
+  },
+  cancelButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: "#525252",
+  },
+  cancelText: {
+    fontSize: 15,
+    fontWeight: "600",
+    color: "#D4D4D4",
+  },
+  spacer: {
+    flex: 1,
+  },
+  // Delete: red text, no fill, so it doesn't compete with Save.
+  deleteButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 4,
+  },
+  deleteTitle: {
+    fontSize: 16,
+    fontWeight: "700",
+    color: "#F5F5F5",
+  },
+  deleteMessage: {
+    marginTop: 2,
+    fontSize: 14,
+    lineHeight: 20,
+    color: "#D4D4D4",
+  },
+  deleteText: {
+    fontSize: 14,
+    lineHeight: 20,
+    fontWeight: "600",
+    color: RED,
+  },
+  deleteConfirmButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    backgroundColor: RED,
+  },
+  deleteConfirmText: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#121212",
+  },
+  saveButton: {
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+    borderRadius: 999,
+    borderWidth: 1.5,
+    borderColor: AMBER,
+    backgroundColor: AMBER,
+  },
+  saveButtonDisabled: {
+    opacity: 0.4,
+  },
+  saveText: {
+    fontSize: 15,
+    fontWeight: "700",
+    color: "#121212",
   },
   // Default (not done) look: green outline. Done: filled amber.
   doneButton: {

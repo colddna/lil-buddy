@@ -101,9 +101,9 @@ export default function ResetDataRow() {
         <View style={styles.confirmCard} accessibilityLiveRegion="polite">
           <Text style={styles.confirmTitle}>Erase all equipment?</Text>
           <Text style={styles.confirmText}>
-            Your equipment list and today&rsquo;s Done marks will be deleted,
-            and the app will go back to its starting equipment. This can&rsquo;t
-            be undone.
+            Every equipment card will be deleted, including the starter
+            equipment, along with all Done marks and times. This can&rsquo;t be
+            undone.
           </Text>
           <View style={styles.confirmButtons}>
             <Pressable
@@ -137,7 +137,7 @@ export default function ResetDataRow() {
 
       {status === "done" && (
         <Text style={styles.doneMessage} accessibilityLiveRegion="polite">
-          All data cleared. Equipment is back to the defaults.
+          All data cleared. Your equipment list is empty.
         </Text>
       )}
       {status === "error" && (
