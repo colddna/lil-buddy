@@ -5,6 +5,8 @@ import { useEffect } from "react";
 import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 
+import { scheduleDailyReminder } from "@/lib/reminders";
+
 // Sets how notifications behave and asks for permission to show them.
 // Phones only: expo-notifications doesn't support the web.
 async function setUpNotifications() {
@@ -21,12 +23,17 @@ async function setUpNotifications() {
 
   try {
     // Android 13+ only shows the permission prompt once a notification
-    // channel exists, so create one first.
+    // channel exists, so create one first. Expo Go on Android can fail
+    // here; that's not fatal, so carry on and still ask for permission.
     if (Platform.OS === "android") {
-      await Notifications.setNotificationChannelAsync("default", {
-        name: "Maintenance reminders",
-        importance: AndroidImportance.DEFAULT,
-      });
+      try {
+        await Notifications.setNotificationChannelAsync("default", {
+          name: "Maintenance reminders",
+          importance: AndroidImportance.DEFAULT,
+        });
+      } catch (error) {
+        console.warn("Couldn't create the notification channel:", error);
+      }
     }
 
     const permission = await Notifications.requestPermissionsAsync();
@@ -38,6 +45,8 @@ async function setUpNotifications() {
 
     if (permission.granted) {
       console.log("Notifications are allowed.");
+      // Only with permission; replaces any earlier copy of the reminder.
+      console.log(await scheduleDailyReminder());
     } else {
       console.warn(
         "Notifications are turned off for Lil-Buddy, so reminders won't " +
